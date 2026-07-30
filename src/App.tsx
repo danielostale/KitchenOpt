@@ -1,447 +1,435 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import CatalogAdmin from './components/CatalogAdmin'
+import { BUILT_IN_CATALOG } from './data/catalog'
+import type { Catalog, Check, Containers, Goal, Settings } from './domain/types'
 import {
-  DAY_NAMES,
+  DAYS,
   DEFAULT_SETTINGS,
-  eligibleRecipes,
-  LIFESTYLE_GOALS,
-  MEALS,
-  MINIMUM_BUDGET_PER_SERVING,
-  MINUTES_PER_SERVING,
-  NUTRITION_GOALS,
+  DIETS,
   formatMinutes,
+  formatQuantity,
   generatePlan,
-  stovetopCapacity,
-  type Containers,
-  type Diet,
-  type Goal,
-  type Settings,
-  type Slot,
+  GOALS,
+  kitchenSummary,
+  MEALS,
+  substitutionImpacts,
 } from './model'
 import './App.css'
 
-const STEPS = [
-  ['Your goals', 'People, priorities & budget'],
-  ['Meal calendar', 'Plan meals & cooking time'],
-  ['Your kitchen', 'Equipment & containers'],
-  ['Feasibility', 'Check the week can work'],
-  ['Your plan', 'Menu, prep & shopping'],
+const STAGES = [
+  ['Your week', 'Meals, preferences and priorities'],
+  ['Your availability', 'Cooking windows, kitchen and storage'],
+  ['Your plan', 'Calendar, prep, shopping and nutrition'],
 ] as const
 
-const DIETS: Array<[Diet, string]> = [
-  ['Vegetarian', 'Plant-based, eggs and dairy'],
-  ['Vegan', 'Fully plant-based'],
-  ['Pescatarian', 'Vegetarian plus seafood'],
-  ['No restrictions', 'All recipe types'],
-]
+type ResultTab = 'calendar' | 'prep' | 'shopping' | 'nutrition'
+type PantryState = Record<string, number>
 
-function Toggle({ checked, label, onChange }: { checked: boolean; label: string; onChange: (value: boolean) => void }) {
+function clone<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T
+}
+
+function Toggle({ checked, label, onChange }: { checked: boolean; label: string; onChange: (checked: boolean) => void }) {
   return <button type="button" className={`toggle ${checked ? 'on' : ''}`} role="switch" aria-checked={checked} aria-label={label} onClick={() => onChange(!checked)}><span /></button>
 }
 
 function Counter({ label, note, value, min, max, onChange }: { label: string; note?: string; value: number; min: number; max: number; onChange: (value: number) => void }) {
   return (
-    <div className="counter-control">
+    <div className="counter">
       <div><strong>{label}</strong>{note && <small>{note}</small>}</div>
-      <div className="counter-buttons">
-        <button type="button" disabled={value <= min} onClick={() => onChange(Math.max(min, value - 1))}>−</button>
-        <b>{value}</b>
-        <button type="button" disabled={value >= max} onClick={() => onChange(Math.min(max, value + 1))}>+</button>
-      </div>
+      <div><button type="button" disabled={value <= min} onClick={() => onChange(value - 1)}>−</button><b>{value}</b><button type="button" disabled={value >= max} onClick={() => onChange(value + 1)}>＋</button></div>
     </div>
   )
 }
 
-function Choice({ selected, label, note, priority, onClick }: { selected: boolean; label: string; note?: string; priority?: number; onClick: () => void }) {
+function SectionHeading({ eyebrow, title, children }: { eyebrow: string; title: string; children?: ReactNode }) {
+  return <header className="section-heading"><div><span>{eyebrow}</span><h2>{title}</h2></div>{children}</header>
+}
+
+function PrintButton({ section }: { section: ResultTab }) {
+  const print = () => {
+    document.body.dataset.printSection = section
+    const clean = () => {
+      delete document.body.dataset.printSection
+      window.removeEventListener('afterprint', clean)
+    }
+    window.addEventListener('afterprint', clean)
+    window.print()
+    window.setTimeout(clean, 1000)
+  }
+  return <button type="button" className="print-button" onClick={print}>↗ Print this section</button>
+}
+
+function CheckPanel({ checks, onFix }: { checks: Check[]; onFix: (check: Check) => void }) {
   return (
-    <button type="button" className={`choice ${selected ? 'selected' : ''}`} aria-pressed={selected} onClick={onClick}>
-      <span>{priority ?? (selected ? '✓' : '')}</span>
-      <div><strong>{label}</strong>{note && <small>{note}</small>}</div>
-    </button>
+    <div className="live-checks" aria-live="polite">
+      {checks.map((check) => (
+        <article key={check.id} className={check.status}>
+          <i>{check.status === 'pass' ? '✓' : check.status === 'warning' ? '↗' : '!'}</i>
+          <div><strong>{check.label}</strong><span>{check.summary}</span></div>
+          {check.status !== 'pass' && <button type="button" onClick={() => onFix(check)}>Fix →</button>}
+        </article>
+      ))}
+    </div>
   )
 }
 
-function SectionTitle({ kicker, title, children }: { kicker: string; title: string; children?: ReactNode }) {
-  return <div className="section-title"><div><span>{kicker}</span><h2>{title}</h2></div>{children}</div>
-}
-
-type FixAction = { label: string; step: number; target: string }
-
 function App() {
-  const [step, setStep] = useState(0)
+  const [mode, setMode] = useState<'planner' | 'studio'>('planner')
+  const [stage, setStage] = useState(0)
+  const [resultTab, setResultTab] = useState<ResultTab>('calendar')
+  const [ingredientSearch, setIngredientSearch] = useState('')
+  const [swapSlot, setSwapSlot] = useState<string | null>(null)
+  const [catalog, setCatalog] = useState<Catalog>(() => {
+    try {
+      const saved = localStorage.getItem('kitchenopt-catalog-v2')
+      return saved ? JSON.parse(saved) as Catalog : clone(BUILT_IN_CATALOG)
+    } catch {
+      return clone(BUILT_IN_CATALOG)
+    }
+  })
   const [settings, setSettings] = useState<Settings>(() => {
     try {
-      const saved = localStorage.getItem('kitchenopt-settings')
-      if (!saved) return DEFAULT_SETTINGS
+      const saved = localStorage.getItem('kitchenopt-settings-v2')
+      if (!saved) return clone(DEFAULT_SETTINGS)
       const parsed = JSON.parse(saved) as Partial<Settings>
       return {
-        ...DEFAULT_SETTINGS,
+        ...clone(DEFAULT_SETTINGS),
         ...parsed,
         equipment: { ...DEFAULT_SETTINGS.equipment, ...parsed.equipment },
         containers: { ...DEFAULT_SETTINGS.containers, ...parsed.containers },
-        recipeOverrides: { ...DEFAULT_SETTINGS.recipeOverrides, ...parsed.recipeOverrides },
+        dishOverrides: { ...DEFAULT_SETTINGS.dishOverrides, ...parsed.dishOverrides },
       }
     } catch {
-      return DEFAULT_SETTINGS
+      return clone(DEFAULT_SETTINGS)
     }
   })
-  const [generated, setGenerated] = useState(false)
-  const [goalLimit, setGoalLimit] = useState<'nutritionGoals' | 'lifestyleGoals' | null>(null)
-  const [focusTarget, setFocusTarget] = useState<string | null>(null)
-  const [lastChangedSlot, setLastChangedSlot] = useState<string | null>(null)
-  const plan = useMemo(() => generatePlan(settings), [settings])
-  const plannedMeals = settings.calendar.filter((slot) => slot.planned).length
-  const cookWindows = settings.calendar.filter((slot) => slot.canCook && slot.minutes).length
-  const availableMinutes = settings.calendar.reduce((sum, slot) => sum + (slot.canCook ? slot.minutes : 0), 0)
-  const minimumMinutes = plan.totalServings * MINUTES_PER_SERVING
-  const minimumBudget = plan.totalServings * MINIMUM_BUDGET_PER_SERVING
-  const timeCheck = plan.checks.find((check) => check.id === 'time')
-  const budgetCheck = plan.checks.find((check) => check.id === 'budget')
-  const stove = stovetopCapacity(settings.equipment)
-  const storageCapacity = Object.entries(settings.containers).reduce((sum, [size, count]) => sum + Number(size) * count, 0)
-  const alternatives = useMemo(() => eligibleRecipes(settings), [settings.diet, settings.equipment])
+  const [pantry, setPantry] = useState<PantryState>(() => {
+    try {
+      return JSON.parse(localStorage.getItem('kitchenopt-pantry-v2') ?? '{}') as PantryState
+    } catch {
+      return {}
+    }
+  })
 
-  useEffect(() => {
-    localStorage.setItem('kitchenopt-settings', JSON.stringify(settings))
-  }, [settings])
+  const plan = useMemo(() => generatePlan(settings, catalog), [settings, catalog])
+  const kitchen = kitchenSummary(settings.equipment)
+  const plannedMeals = settings.meals.filter((meal) => meal.planned).length
+  const enabledWindows = settings.cookWindows.filter((window) => window.enabled)
+  const ingredients = useMemo(() => catalog.ingredients.filter((ingredient) =>
+    !ingredientSearch || ingredient.name.toLowerCase().includes(ingredientSearch.toLowerCase()) || ingredient.allergens.some((allergen) => allergen.includes(ingredientSearch.toLowerCase())),
+  ), [catalog.ingredients, ingredientSearch])
+  const impacts = useMemo(() => swapSlot ? substitutionImpacts(settings, swapSlot, plan, catalog) : [], [swapSlot, settings, plan, catalog])
 
-  useEffect(() => {
-    if (!focusTarget) return
-    const target = document.querySelector<HTMLElement>(`[data-focus-target="${focusTarget}"]`)
-    target?.scrollIntoView({ behavior: 'smooth', block: 'center' })
-    target?.focus({ preventScroll: true })
-    setFocusTarget(null)
-  }, [focusTarget, step])
+  useEffect(() => localStorage.setItem('kitchenopt-settings-v2', JSON.stringify(settings)), [settings])
+  useEffect(() => localStorage.setItem('kitchenopt-catalog-v2', JSON.stringify(catalog)), [catalog])
+  useEffect(() => localStorage.setItem('kitchenopt-pantry-v2', JSON.stringify(pantry)), [pantry])
 
-  const update = <K extends keyof Settings>(key: K, value: Settings[K]) => {
-    setSettings((current) => ({ ...current, [key]: value }))
-    setGenerated(false)
-  }
-
-  const updateSlot = (id: string, patch: Partial<Slot>) => {
-    update('calendar', settings.calendar.map((slot) => slot.id === id ? { ...slot, ...patch } : slot))
-  }
-
-  const changeRecipe = (slotId: string, recipeId: string) => {
-    setSettings((current) => ({ ...current, recipeOverrides: { ...current.recipeOverrides, [slotId]: recipeId } }))
-    setLastChangedSlot(slotId)
-    setGenerated(true)
-  }
+  const update = <K extends keyof Settings>(key: K, value: Settings[K]) => setSettings((current) => ({ ...current, [key]: value }))
 
   const setHousehold = (household: number) => {
     setSettings((current) => ({
       ...current,
       household,
-      calendar: current.calendar.map((slot) => ({ ...slot, servings: slot.planned ? household : slot.servings })),
+      meals: current.meals.map((meal) => ({ ...meal, servings: meal.planned ? household : meal.servings })),
     }))
   }
 
-  const toggleGoal = (key: 'nutritionGoals' | 'lifestyleGoals', goal: Goal) => {
-    const values = settings[key]
-    if (values.includes(goal)) {
-      setGoalLimit(null)
-      update(key, values.filter((item) => item !== goal))
-    } else if (values.length < 3) {
-      setGoalLimit(null)
-      update(key, [...values, goal])
+  const toggleGoal = (goal: Goal) => update('goals', settings.goals.includes(goal) ? settings.goals.filter((item) => item !== goal) : [...settings.goals, goal])
+  const toggleIngredient = (id: string) => update('excludedIngredientIds', settings.excludedIngredientIds.includes(id) ? settings.excludedIngredientIds.filter((item) => item !== id) : [...settings.excludedIngredientIds, id])
+
+  const go = (next: number) => {
+    setStage(Math.max(0, Math.min(2, next)))
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
+  const focus = (id: string) => window.setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 100)
+
+  const fix = (check: Check) => {
+    if (check.id === 'demand' || check.id === 'catalog') {
+      go(0)
+      focus(check.id === 'demand' ? 'meal-selection' : 'preferences')
+    } else if (check.id === 'budget') {
+      go(0)
+      focus('budget')
     } else {
-      setGoalLimit(key)
+      go(1)
+      focus(check.id === 'storage' ? 'storage' : check.id === 'equipment' ? 'equipment' : 'cook-windows')
     }
   }
 
   const reset = () => {
-    setSettings(DEFAULT_SETTINGS)
-    setGenerated(false)
-    setStep(0)
-    localStorage.removeItem('kitchenopt-settings')
+    if (!window.confirm('Start a new plan? Your recipe catalogue will stay unchanged.')) return
+    setSettings(clone(DEFAULT_SETTINGS))
+    setPantry({})
+    setStage(0)
   }
 
-  const go = (next: number) => {
-    setStep(Math.min(4, Math.max(0, next)))
-    window.scrollTo({ top: 0, behavior: 'smooth' })
+  if (mode === 'studio') {
+    return <CatalogAdmin catalog={catalog} onChange={setCatalog} onClose={() => setMode('planner')} />
   }
 
-  const generate = () => {
-    setGenerated(true)
-    go(4)
-  }
-
-  const fixCheck = (action: FixAction) => {
-    setFocusTarget(action.target)
-    go(action.step)
-  }
-
-  const checkActions = (id: string): FixAction[] => {
-    const servingReduction = Math.ceil(Math.max(0, minimumMinutes - availableMinutes) / MINUTES_PER_SERVING)
-    switch (id) {
-      case 'demand': return [{ label: 'Plan meals', step: 1, target: 'meal-plan' }]
-      case 'time': return [
-        { label: `Add ${formatMinutes(Math.max(15, minimumMinutes - availableMinutes))}`, step: 1, target: 'cooking-time' },
-        { label: `Remove ${Math.max(1, servingReduction)} serving${servingReduction === 1 ? '' : 's'}`, step: 1, target: 'meal-servings' },
-      ]
-      case 'equipment': return [{ label: 'Update equipment', step: 2, target: 'equipment' }]
-      case 'containers': return [{ label: 'Add containers', step: 2, target: 'containers' }]
-      case 'freshness': return [{ label: 'Add a cooking window', step: 1, target: 'cooking-time' }]
-      case 'budget': return [
-        { label: `Set budget to $${minimumBudget}`, step: 0, target: 'budget' },
-        { label: 'Reduce servings', step: 1, target: 'meal-servings' },
-      ]
-      default: return []
-    }
-  }
+  const currentSwap = swapSlot ? plan.assignments.find((assignment) => assignment.slotId === swapSlot) : null
+  const currentSwapDish = catalog.dishes.find((dish) => dish.id === currentSwap?.dishId)
 
   return (
-    <div className="app">
+    <div className="app-shell">
       <header className="topbar">
-        <button className="brand" type="button" onClick={() => go(0)}>
-          <span className="brand-mark">K</span>
-          <span><strong>KitchenOpt</strong><small>Cook once. Eat brilliantly.</small></span>
-        </button>
-        <div className="top-actions">
-          <span className="saved"><i /> Saved</span>
-          <button type="button" className="link-button" onClick={reset}>Start over</button>
-          <span className="avatar">DO</span>
-        </div>
+        <button type="button" className="brand" onClick={() => go(0)}><i>K</i><span><strong>KitchenOpt</strong><small>Cook once. Eat brilliantly.</small></span></button>
+        <div className="top-actions"><span className="device-save"><i /> Saved on this device</span><button type="button" onClick={() => setMode('studio')}>Recipe studio</button><button type="button" onClick={reset}>Start over</button></div>
       </header>
 
-      <div className="mobile-progress">
-        <span>Step {step + 1} of 5</span><strong>{STEPS[step][0]}</strong>
-        <div><i style={{ width: `${(step + 1) * 20}%` }} /></div>
-      </div>
+      <nav className="stage-nav" aria-label="Plan progress">
+        {STAGES.map(([label, note], index) => (
+          <button type="button" key={label} className={`${stage === index ? 'active' : ''} ${stage > index ? 'complete' : ''}`} onClick={() => go(index)}>
+            <i>{stage > index ? '✓' : index + 1}</i><span><strong>{label}</strong><small>{note}</small></span>
+          </button>
+        ))}
+      </nav>
 
-      <div className="layout">
-        <aside className="sidebar">
-          <span className="nav-kicker">Plan setup</span>
-          <nav>
-            {STEPS.map(([label, note], index) => (
-              <button key={label} type="button" className={`${step === index ? 'active' : ''} ${step > index ? 'complete' : ''}`} onClick={() => go(index)}>
-                <span>{step > index ? '✓' : index + 1}</span>
-                <div><strong>{label}</strong><small>{note}</small></div>
-              </button>
-            ))}
-          </nav>
-          <div className="side-note"><i>i</i><div><strong>Plans stay on this device</strong><small>Your setup saves automatically.</small></div></div>
-        </aside>
+      <main>
+        {stage === 0 && (
+          <section className="screen">
+            <div className="hero">
+              <span>Build the week first</span>
+              <h1>Tell us what you need. We’ll handle the complexity.</h1>
+              <p>Choose meals and preferences. Nothing dietary is assumed until you select it.</p>
+            </div>
 
-        <main>
-          {step === 0 && (
-            <section className="screen">
-              <div className="hero-copy">
-                <span>Your cooking profile</span>
-                <h1>Let&apos;s build a week that fits your life.</h1>
-                <p>Tell KitchenOpt what matters. We&apos;ll balance variety, time, capacity and cost.</p>
-              </div>
-
+            <div className="two-column">
               <div className="stack">
-                <article className="card">
-                  <SectionTitle kicker="Household" title="How much food do you need?" />
-                  <div className="two-controls">
-                    <Counter label="People" note="servings per meal" value={settings.household} min={1} max={8} onChange={setHousehold} />
-                    <Counter label="Target variety" note="distinct recipes" value={settings.variety} min={1} max={7} onChange={(value) => update('variety', value)} />
+                <article className="panel">
+                  <SectionHeading eyebrow="Household" title="The shape of your week" />
+                  <div className="counter-grid">
+                    <Counter label="People" note="default servings per meal" value={settings.household} min={1} max={8} onChange={setHousehold} />
+                    <Counter label="Finished dishes" note="more variety adds only the extra prep it requires" value={settings.variety} min={1} max={7} onChange={(value) => update('variety', value)} />
                   </div>
-                  <label className="budget" data-focus-target="budget" tabIndex={-1}>
-                    <span>Weekly ingredient budget</span>
-                    <div><b>$</b><input type="number" min={minimumBudget} max="500" value={settings.budget} onChange={(event) => update('budget', Math.max(0, Number(event.target.value)))} /></div>
-                  </label>
-                  <p className={`budget-guardrail ${settings.budget < minimumBudget ? 'error' : ''}`}>Minimum order: ${MINIMUM_BUDGET_PER_SERVING} per serving · ${minimumBudget} for this plan.</p>
-                  <div className="inline-setting">
-                    <div><strong>Make this a strict limit</strong><small>Otherwise it remains a planning target.</small></div>
-                    <Toggle label="Strict weekly budget" checked={settings.strictBudget} onChange={(value) => update('strictBudget', value)} />
-                  </div>
+                  <label className="budget-field" id="budget"><span>Weekly ingredient budget</span><div><b>$</b><input type="number" min="0" value={settings.budget} onChange={(event) => update('budget', Number(event.target.value))} /></div></label>
+                  <label className="inline-toggle"><span><strong>Strict budget</strong><small>Block plans that exceed this amount.</small></span><Toggle label="Strict budget" checked={settings.strictBudget} onChange={(value) => update('strictBudget', value)} /></label>
                 </article>
 
-                <article className="card">
-                  <SectionTitle kicker="Food style" title="Choose your recipe pool" />
-                  <div className="choice-grid">
-                    {DIETS.map(([diet, note]) => <Choice key={diet} selected={settings.diet === diet} label={diet} note={note} onClick={() => update('diet', diet)} />)}
+                <article className="panel" id="preferences">
+                  <SectionHeading eyebrow="Preferences" title="Diet and ingredients" />
+                  <div className="choice-label"><strong>Diet</strong><small>Optional · leave blank to see every suitable dish.</small></div>
+                  <div className="chip-row">
+                    {DIETS.map((diet) => <button type="button" key={diet} className={settings.diet === diet ? 'selected' : ''} aria-pressed={settings.diet === diet} onClick={() => update('diet', settings.diet === diet ? null : diet)}>{settings.diet === diet ? '✓ ' : ''}{diet}</button>)}
+                  </div>
+                  <div className="choice-label"><strong>Priorities</strong><small>Optional · these rank dishes but never hide them.</small></div>
+                  <div className="chip-row">
+                    {GOALS.map((goal) => <button type="button" key={goal} className={settings.goals.includes(goal) ? 'selected' : ''} onClick={() => toggleGoal(goal)}>{settings.goals.includes(goal) ? '✓ ' : ''}{goal}</button>)}
+                  </div>
+                  <div className="ingredient-picker">
+                    <div className="choice-label"><strong>Ingredients to avoid</strong><small>{settings.excludedIngredientIds.length ? `${settings.excludedIngredientIds.length} selected` : 'Nothing selected'}</small></div>
+                    <input type="search" value={ingredientSearch} onChange={(event) => setIngredientSearch(event.target.value)} placeholder="Search ingredients or allergens…" />
+                    <div className="ingredient-options">
+                      {ingredients.map((ingredient) => <label key={ingredient.id}><input type="checkbox" checked={settings.excludedIngredientIds.includes(ingredient.id)} onChange={() => toggleIngredient(ingredient.id)} /><span>{ingredient.name}{ingredient.allergens.length ? <small>{ingredient.allergens.join(', ')}</small> : null}</span></label>)}
+                    </div>
                   </div>
                 </article>
               </div>
 
-              <div className="goals-grid">
-                <article className="card">
-                  <SectionTitle kicker="Nutrition goals" title="Pick 1–3 priorities"><span className="count-pill">{settings.nutritionGoals.length}/3</span></SectionTitle>
-                  <div className="choice-grid">{NUTRITION_GOALS.map((goal) => <Choice key={goal} selected={settings.nutritionGoals.includes(goal)} priority={settings.nutritionGoals.indexOf(goal) + 1 || undefined} label={goal} onClick={() => toggleGoal('nutritionGoals', goal)} />)}</div>
-                  {goalLimit === 'nutritionGoals' && <p className="limit-message" role="status">Has llegado al límite</p>}
-                </article>
-                <article className="card">
-                  <SectionTitle kicker="Lifestyle goals" title="Pick 1–3 priorities"><span className="count-pill">{settings.lifestyleGoals.length}/3</span></SectionTitle>
-                  <div className="choice-grid">{LIFESTYLE_GOALS.map((goal) => <Choice key={goal} selected={settings.lifestyleGoals.includes(goal)} priority={settings.lifestyleGoals.indexOf(goal) + 1 || undefined} label={goal} onClick={() => toggleGoal('lifestyleGoals', goal)} />)}</div>
-                  {goalLimit === 'lifestyleGoals' && <p className="limit-message" role="status">Has llegado al límite</p>}
-                </article>
-              </div>
-            </section>
-          )}
+              <aside className="week-summary">
+                <span>Your week at a glance</span><h2>{plan.totalServings} servings</h2>
+                <div className="summary-ring"><strong>{plannedMeals}</strong><small>meals</small></div>
+                <ul><li><span>People</span><strong>{settings.household}</strong></li><li><span>Target variety</span><strong>{settings.variety} dishes</strong></li><li><span>Compatible catalogue</span><strong>{plan.checks.find((check) => check.id === 'catalog')?.summary}</strong></li><li><span>Estimated food cost</span><strong>${Math.round(plan.totalCost)}</strong></li></ul>
+                <p>Shared bases count once in prep time, even when they create several different finished dishes.</p>
+              </aside>
+            </div>
 
-          {step === 1 && (
-            <section className="screen">
-              <div className="hero-copy wide">
-                <div><span>Meal calendar</span><h1>When do you need food—and when can you cook?</h1><p>Every choice is visible below. Planning a meal and having time to cook are separate, and each serving needs at least {MINUTES_PER_SERVING} minutes.</p></div>
-                <div className="legend"><span><i className="meal-dot" /> Meal planned</span><span><i className="cook-dot" /> Can cook</span></div>
+            <article className="panel meal-selection" id="meal-selection">
+              <SectionHeading eyebrow="Meal calendar" title="Which meals should KitchenOpt cover?"><span className="pill">{plannedMeals} selected</span></SectionHeading>
+              <div className="meal-week">
+                {DAYS.map((day, dayIndex) => (
+                  <div className="meal-day" key={day}>
+                    <strong>{day.slice(0, 3)}</strong>
+                    {MEALS.map((meal, mealIndex) => {
+                      const slot = settings.meals.find((item) => item.day === dayIndex && item.meal === mealIndex)!
+                      return <button type="button" key={meal} className={slot.planned ? 'selected' : ''} onClick={() => update('meals', settings.meals.map((item) => item.id === slot.id ? { ...item, planned: !item.planned, servings: settings.household } : item))}><span>{meal}</span><small>{slot.planned ? `${slot.servings} servings` : 'Not planned'}</small></button>
+                    })}
+                  </div>
+                ))}
               </div>
+            </article>
 
-              <div className="calendar">
-                {DAY_NAMES.map((day, dayIndex) => (
-                  <article className="day-card" key={day}>
-                    <header><strong>{day}</strong><small>{settings.calendar.filter((slot) => slot.day === dayIndex && slot.planned).length} meals</small></header>
-                    {settings.calendar.filter((slot) => slot.day === dayIndex).map((slot) => (
-                        <div className={`meal-slot ${slot.planned ? 'planned' : ''}`} key={slot.id} data-focus-target={slot.planned ? 'meal-servings' : 'meal-plan'} tabIndex={-1}>
-                        <div className="meal-name"><span>{MEALS[slot.meal][0]}</span><strong>{MEALS[slot.meal]}</strong></div>
-                        <div className="slot-toggle"><span>Planned</span><Toggle label={`${day} ${MEALS[slot.meal]} planned`} checked={slot.planned} onChange={(planned) => updateSlot(slot.id, { planned, servings: planned ? settings.household : slot.servings })} /></div>
-                        <div className="slot-toggle" data-focus-target="cooking-time" tabIndex={-1}><span>Can cook</span><Toggle label={`Can cook ${day} ${MEALS[slot.meal]}`} checked={slot.canCook} onChange={(canCook) => updateSlot(slot.id, { canCook, minutes: canCook ? Math.max(15, slot.minutes) : 0 })} /></div>
-                        <div className="slot-details">
-                          <label><span>Servings</span><select disabled={!slot.planned} value={slot.servings} onChange={(event) => updateSlot(slot.id, { servings: Number(event.target.value) })}>{[1,2,3,4,5,6,7,8].map((n) => <option key={n}>{n}</option>)}</select></label>
-                          <label><span>Cooking time</span><select disabled={!slot.canCook} value={slot.minutes || 15} onChange={(event) => updateSlot(slot.id, { minutes: Number(event.target.value) })}>{[15,30,45,60,75,90,120,150,180,240].map((n) => <option value={n} key={n}>{formatMinutes(n)}</option>)}</select></label>
-                        </div>
-                      </div>
-                    ))}
+            <CheckPanel checks={plan.checks.slice(0, 2).concat(plan.checks.find((check) => check.id === 'budget')!)} onFix={fix} />
+          </section>
+        )}
+
+        {stage === 1 && (
+          <section className="screen">
+            <div className="hero">
+              <span>Availability and capacity</span>
+              <h1>When can you cook, and what can your kitchen handle?</h1>
+              <p>Your kitchen profile stays saved. Most weeks you only need to change the cooking windows.</p>
+            </div>
+
+            <article className="panel" id="cook-windows">
+              <SectionHeading eyebrow="Cooking windows" title="When can prep happen?"><span className="pill">{enabledWindows.length} sessions · {formatMinutes(enabledWindows.reduce((sum, window) => sum + window.minutes, 0))}</span></SectionHeading>
+              <div className="window-grid">
+                {settings.cookWindows.map((window) => (
+                  <article key={window.id} className={window.enabled ? 'enabled' : ''}>
+                    <header><strong>{DAYS[window.day]}</strong><Toggle label={`Cook ${DAYS[window.day]}`} checked={window.enabled} onChange={(enabled) => update('cookWindows', settings.cookWindows.map((item) => item.id === window.id ? { ...item, enabled } : item))} /></header>
+                    <label><span>Start</span><input disabled={!window.enabled} value={window.startLabel} onChange={(event) => update('cookWindows', settings.cookWindows.map((item) => item.id === window.id ? { ...item, startLabel: event.target.value } : item))} /></label>
+                    <label><span>Time</span><select disabled={!window.enabled} value={window.minutes} onChange={(event) => update('cookWindows', settings.cookWindows.map((item) => item.id === window.id ? { ...item, minutes: Number(event.target.value) } : item))}>{[30,45,60,75,90,120,150,180,240].map((minutes) => <option key={minutes} value={minutes}>{formatMinutes(minutes)}</option>)}</select></label>
                   </article>
                 ))}
               </div>
-              <div className="calendar-summary">
-                <div><strong>{plannedMeals}</strong><span>meals planned</span></div>
-                <div><strong>{plan.totalServings}</strong><span>servings required</span></div>
-                <div><strong>{cookWindows}</strong><span>cooking windows</span></div>
-                <div><strong>{formatMinutes(availableMinutes)}</strong><span>time available</span></div>
-              </div>
-              <div className="calendar-guardrails" aria-live="polite">
-                <div className={timeCheck?.status === 'fail' ? 'error' : 'success'}><strong>{timeCheck?.status === 'fail' ? 'Time incompatibility' : 'Time works'}</strong><span>{formatMinutes(availableMinutes)} available · {formatMinutes(minimumMinutes)} minimum for {plan.totalServings} servings.</span>{timeCheck?.status === 'fail' && <small>Add {formatMinutes(minimumMinutes - availableMinutes)} or reduce the number of servings.</small>}</div>
-                <div className={budgetCheck?.status === 'fail' ? 'error' : 'success'}><strong>{budgetCheck?.status === 'fail' ? 'Minimum order not met' : 'Minimum order works'}</strong><span>${settings.budget} set · ${minimumBudget} minimum for {plan.totalServings} servings.</span>{budgetCheck?.status === 'fail' && <small>Increase the budget or reduce planned servings.</small>}</div>
-              </div>
-            </section>
-          )}
+            </article>
 
-          {step === 2 && (
-            <section className="screen">
-              <div className="hero-copy"><span>Kitchen capacity</span><h1>Tell us exactly what you can cook with.</h1><p>Tell us the burners and utensils you actually have. KitchenOpt then works out what can cook at the same time and what needs another run.</p></div>
-              <div className="kitchen-layout">
-                <div className="stack">
-                  <article className="card" data-focus-target="equipment" tabIndex={-1}>
-                    <SectionTitle kicker="Cooking equipment" title="Your kitchen setup" />
-                    <div className="equipment-list">
-                      <div className="equipment-row"><i>♨</i><div><strong>Stovetop</strong><small>How many burners can you use at once?</small></div><Counter label="Burners" value={settings.equipment.burners} min={0} max={8} onChange={(burners) => update('equipment', { ...settings.equipment, burners })} /></div>
-                      <div className="cookware-inventory">
-                        <div className="cookware-heading"><strong>Pots and pans</strong><small>Set the actual utensils you can put on the stove.</small></div>
-                        <div className="cookware-grid">
-                          <Counter label="Small pots" note="up to 4 servings each" value={settings.equipment.smallPots} min={0} max={6} onChange={(smallPots) => update('equipment', { ...settings.equipment, smallPots })} />
-                          <Counter label="Large pots" note="up to 8 servings each" value={settings.equipment.largePots} min={0} max={6} onChange={(largePots) => update('equipment', { ...settings.equipment, largePots })} />
-                          <Counter label="Small pans" note="up to 2 servings each" value={settings.equipment.smallPans} min={0} max={6} onChange={(smallPans) => update('equipment', { ...settings.equipment, smallPans })} />
-                          <Counter label="Large pans" note="up to 4 servings each" value={settings.equipment.largePans} min={0} max={6} onChange={(largePans) => update('equipment', { ...settings.equipment, largePans })} />
-                        </div>
-                      </div>
-                      <div className="equipment-row"><i>▣</i><div><strong>Oven</strong><small>Roasting and tray-bake capacity</small></div><Toggle label="Oven available" checked={settings.equipment.oven} onChange={(oven) => update('equipment', { ...settings.equipment, oven })} /></div>
-                      {settings.equipment.oven && <div className="capacity-row"><span>Oven capacity</span><input type="range" min="2" max="16" step="2" value={settings.equipment.ovenCapacity} onChange={(event) => update('equipment', { ...settings.equipment, ovenCapacity: Number(event.target.value) })} /><strong>{settings.equipment.ovenCapacity} servings</strong></div>}
-                      <div className="equipment-row"><i>▤</i><div><strong>Microwave</strong><small>Reheating and defrosting</small></div><Toggle label="Microwave available" checked={settings.equipment.microwave} onChange={(microwave) => update('equipment', { ...settings.equipment, microwave })} /></div>
-                      <div className="equipment-row"><i>◉</i><div><strong>Blender</strong><small>Soups, sauces and dressings</small></div><Toggle label="Blender available" checked={settings.equipment.blender} onChange={(blender) => update('equipment', { ...settings.equipment, blender })} /></div>
-                      <div className="equipment-row"><i>T</i><div><strong>Thermomix</strong><small>Blending and active cooking</small></div><Toggle label="Thermomix available" checked={settings.equipment.thermomix} onChange={(thermomix) => update('equipment', { ...settings.equipment, thermomix })} /></div>
-                    </div>
-                  </article>
-
-                  <article className="card" data-focus-target="containers" tabIndex={-1}>
-                    <SectionTitle kicker="Storage" title="Food containers"><span className="count-pill">{storageCapacity} portions</span></SectionTitle>
-                    <p className="card-note">Enter how many containers you own. A container becomes available again after its meal.</p>
-                    <div className="container-grid">
-                      {([1,2,3,4] as const).map((size) => (
-                        <div className="container-card" key={size}>
-                          <div className={`container-shape s${size}`}>{size}</div><strong>{size} person{size > 1 ? 's' : ''}</strong>
-                          <div className="mini-counter"><button type="button" disabled={!settings.containers[size]} onClick={() => update('containers', { ...settings.containers, [size]: Math.max(0, settings.containers[size] - 1) } as Containers)}>−</button><span>{settings.containers[size]}</span><button type="button" onClick={() => update('containers', { ...settings.containers, [size]: settings.containers[size] + 1 } as Containers)}>+</button></div>
-                        </div>
-                      ))}
-                    </div>
-                  </article>
+            <div className="two-column capacity-columns">
+              <article className="panel" id="equipment">
+                <SectionHeading eyebrow="Saved kitchen profile" title="Equipment and utensils"><span className="pill">{kitchen.stoveTasks} stovetop tasks at once</span></SectionHeading>
+                <div className="counter-grid">
+                  <Counter label="Burners" value={settings.equipment.burners} min={0} max={8} onChange={(burners) => update('equipment', { ...settings.equipment, burners })} />
+                  <Counter label="Large pots" note="up to 8 servings" value={settings.equipment.largePots} min={0} max={5} onChange={(largePots) => update('equipment', { ...settings.equipment, largePots })} />
+                  <Counter label="Small pots" note="up to 4 servings" value={settings.equipment.smallPots} min={0} max={5} onChange={(smallPots) => update('equipment', { ...settings.equipment, smallPots })} />
+                  <Counter label="Large pans" note="up to 4 servings" value={settings.equipment.largePans} min={0} max={5} onChange={(largePans) => update('equipment', { ...settings.equipment, largePans })} />
+                  <Counter label="Small pans" note="up to 2 servings" value={settings.equipment.smallPans} min={0} max={5} onChange={(smallPans) => update('equipment', { ...settings.equipment, smallPans })} />
                 </div>
-
-                <aside className="snapshot capacity-preview">
-                  <span>Capacity preview</span><h2>What your kitchen can handle</h2>
-                  <div className="snapshot-ring"><div><strong>{stove.parallelServings}</strong><small>servings at once</small></div></div>
-                  <ul>
-                    <li><span>Stovetop at once</span><strong>{stove.parallelTasks} task{stove.parallelTasks === 1 ? '' : 's'} · {stove.parallelServings} servings</strong></li>
-                    <li><span>Largest one-pot run</span><strong>{stove.largestRun || 0} servings</strong></li>
-                    <li><span>Largest oven run</span><strong>{settings.equipment.oven ? settings.equipment.ovenCapacity : 0} servings</strong></li>
-                    <li><span>Storage available</span><strong>{storageCapacity} portions</strong></li>
-                    <li><span>Microwave</span><strong>{settings.equipment.microwave ? 'Available' : 'Not available'}</strong></li>
-                  </ul>
-                  <p>You can cook up to {stove.parallelServings} servings at once on the stovetop and store up to {storageCapacity} portions. Larger batches are split into additional runs automatically.</p>
-                </aside>
-              </div>
-            </section>
-          )}
-
-          {step === 3 && (
-            <section className="screen">
-              <div className={`feasibility-hero ${plan.status}`}>
-                <div><span>{plan.status === 'feasible' ? 'Ready to cook' : plan.status === 'adjusted' ? 'Ready with adjustments' : 'Needs one more pass'}</span><h1>{plan.status === 'infeasible' ? 'This week does not fit yet.' : 'This week can work.'}</h1><p>{plan.status === 'infeasible' ? 'A hard constraint is blocking generation. The checks below show exactly what to change.' : 'Your meals, time, kitchen and storage have been reconciled.'}</p></div>
-                <div className="gauge"><strong>{plan.checks.filter((check) => check.status !== 'fail').length}/7</strong><small>checks passed</small></div>
-              </div>
-              {plan.adjustments.length > 0 && <div className="adjustments"><i>↗</i><div><strong>{plan.adjustments.length} suggested adjustment{plan.adjustments.length > 1 ? 's' : ''}</strong>{plan.adjustments.map((item) => <p key={item}>{item}</p>)}</div></div>}
-              <div className="checks-grid">
-                {plan.checks.map((check) => <article key={check.id} className={`check-card ${check.status}`}><header><i>{check.status === 'pass' ? '✓' : check.status === 'adjusted' ? '↗' : '!'}</i><span>{check.status}</span></header><h2>{check.label}</h2><strong>{check.summary}</strong><p>{check.detail}</p>{check.status === 'fail' && <div className="check-actions"><small>Fix it:</small><div>{checkActions(check.id).map((action) => <button type="button" key={action.label} onClick={() => fixCheck(action)}>{action.label} →</button>)}</div></div>}</article>)}
-              </div>
-              <article className="logic-card">
-                <div><span>How KitchenOpt calculated this</span><h2>One recipe can cover several meals.</h2><p>Recipes count variety. Cooking runs count capacity. Active and passive time are scheduled separately, so the oven can work while you prepare something else.</p></div>
-                <div className="logic-flow"><span><b>{plannedMeals}</b> meals</span><i>→</i><span><b>{plan.recipes.length}</b> recipes</span><i>→</i><span><b>{plan.sessions.reduce((sum, session) => sum + session.runs.length, 0)}</b> runs</span><i>→</i><span><b>{plan.sessions.length}</b> sessions</span></div>
+                <div className="equipment-toggles">
+                  <label><span><strong>Oven</strong><small>Compatible temperatures can share it.</small></span><Toggle label="Oven" checked={settings.equipment.oven} onChange={(oven) => update('equipment', { ...settings.equipment, oven })} /></label>
+                  {settings.equipment.oven && <div className="counter-grid compact"><Counter label="Usable levels" value={settings.equipment.ovenLevels} min={0} max={5} onChange={(ovenLevels) => update('equipment', { ...settings.equipment, ovenLevels })} /><Counter label="Trays" value={settings.equipment.ovenTrays} min={0} max={6} onChange={(ovenTrays) => update('equipment', { ...settings.equipment, ovenTrays })} /></div>}
+                  <label><span><strong>Microwave</strong><small>Reheating and defrosting.</small></span><Toggle label="Microwave" checked={settings.equipment.microwave} onChange={(microwave) => update('equipment', { ...settings.equipment, microwave })} /></label>
+                  <label><span><strong>Blender</strong><small>Soups and sauces.</small></span><Toggle label="Blender" checked={settings.equipment.blender} onChange={(blender) => update('equipment', { ...settings.equipment, blender })} /></label>
+                  <label><span><strong>Thermomix</strong><small>Counts as a blender and cooking appliance.</small></span><Toggle label="Thermomix" checked={settings.equipment.thermomix} onChange={(thermomix) => update('equipment', { ...settings.equipment, thermomix })} /></label>
+                </div>
               </article>
-            </section>
-          )}
 
-          {step === 4 && (
-            <section className="screen">
-              {!generated ? (
-                <div className="empty-plan"><i>K</i><span>Your plan</span><h1>Everything is ready to generate.</h1><p>Review feasibility first, then KitchenOpt builds the menu, sequence and shopping list.</p><button type="button" className="primary" onClick={() => go(3)}>Review feasibility</button></div>
-              ) : (
-                <>
-                  <div className="plan-heading">
-                    <div><span>Optimized week</span><h1>Your KitchenOpt plan</h1><p>{plan.totalServings} servings across {plannedMeals} meals, organized into {plan.sessions.length} focused cooking sessions.</p></div>
-                    <div className="plan-stats"><div><strong>${Math.round(plan.totalCost)}</strong><small>estimated</small></div><div><strong>{formatMinutes(plan.activeMinutes)}</strong><small>active time</small></div><div><strong>{plan.recipes.length}</strong><small>recipes</small></div></div>
-                  </div>
+              <article className="panel" id="storage">
+                <SectionHeading eyebrow="Storage" title="Containers and cold space"><span className={`pill ${plan.peakStorage.overflowServings ? 'error' : ''}`}>{plan.peakStorage.overflowServings ? `${plan.peakStorage.overflowServings} servings over` : 'Fits'}</span></SectionHeading>
+                <p className="panel-note">KitchenOpt tracks when each preparation is cooked and consumed, so containers are released during the week.</p>
+                <div className="container-grid">
+                  {([1, 2, 3, 4] as const).map((size) => <Counter key={size} label={`${size}-serving boxes`} value={settings.containers[size]} min={0} max={20} onChange={(value) => update('containers', { ...settings.containers, [size]: value } as Containers)} />)}
+                </div>
+                <div className="counter-grid cold-space">
+                  <Counter label="Fridge space" note="servings at the same time" value={settings.fridgeCapacity} min={0} max={60} onChange={(value) => update('fridgeCapacity', value)} />
+                  <Counter label="Freezer space" note="servings at the same time" value={settings.freezerCapacity} min={0} max={60} onChange={(value) => update('freezerCapacity', value)} />
+                </div>
+                <div className="storage-peak">
+                  <div><span>Peak moment</span><strong>{plan.peakStorage.label}</strong></div>
+                  <div><span>Containers</span><strong>{plan.peakStorage.containerCount}</strong></div>
+                  <div><span>Fridge</span><strong>{plan.peakStorage.fridgeServings}</strong></div>
+                  <div><span>Freezer</span><strong>{plan.peakStorage.freezerServings}</strong></div>
+                </div>
+              </article>
+            </div>
 
-                  <article className="macro-summary" aria-label="Estimated nutrition for the full plan">
-                    <div><span>Estimated nutrition</span><h2>Macros for the whole plan</h2><small>Calculated from the servings in your menu. Values are estimates from your recipe CSV.</small></div>
-                    <div className="macro-values"><div><strong>{Math.round(plan.macros.calories)}</strong><span>kcal</span></div><div><strong>{Math.round(plan.macros.protein)}g</strong><span>protein</span></div><div><strong>{Math.round(plan.macros.carbs)}g</strong><span>carbs</span></div><div><strong>{Math.round(plan.macros.fat)}g</strong><span>fat</span></div></div>
-                  </article>
-                  {lastChangedSlot && <div className={`swap-feedback ${plan.status === 'infeasible' ? 'error' : ''}`} role="status"><strong>{plan.status === 'infeasible' ? 'This replacement does not fit the current plan.' : 'Recipe replaced and the plan recalculated.'}</strong><span>{plan.status === 'infeasible' ? `Keep the previous recipe or correct: ${plan.checks.filter((check) => check.status === 'fail').map((check) => check.label.toLowerCase()).join(', ')}.` : 'Time, kitchen capacity, storage and budget have been checked again.'}</span>{plan.status === 'infeasible' && <button type="button" onClick={() => go(3)}>See what to fix →</button>}</div>}
+            <CheckPanel checks={plan.checks.filter((check) => !['demand','catalog'].includes(check.id))} onFix={fix} />
+          </section>
+        )}
 
-                  <article className="plan-card">
-                    <SectionTitle kicker="Weekly menu" title="What you'll eat"><span className="count-pill">Repeats share the same cooking run</span></SectionTitle>
-                    <div className="menu-grid">
-                      {DAY_NAMES.map((day, dayIndex) => <div className="menu-day" key={day}><header>{day}</header>{plan.assignments.filter((a) => a.day === dayIndex).map((assignment) => {
-                        const recipe = plan.recipes.find((r) => r.id === assignment.recipeId)
-                        const macros = recipe?.macros
-                        return <div className="menu-meal" key={assignment.slotId}><i style={{ background: `${recipe?.color}22` }}>{recipe?.emoji}</i><div><small>{MEALS[assignment.meal]} · {assignment.storage}</small><strong>{recipe?.name}</strong><small className="meal-macros">{macros ? `${Math.round(macros.calories * assignment.servings)} kcal · ${Math.round(macros.protein * assignment.servings)}g P` : 'Macros unavailable'}</small><select className="recipe-swap" aria-label={`Change ${day} ${MEALS[assignment.meal]} recipe`} value={assignment.recipeId} onChange={(event) => changeRecipe(assignment.slotId, event.target.value)}>{alternatives.map((option) => <option key={option.id} value={option.id}>{option.emoji} {option.name}</option>)}</select></div></div>
-                      })}</div>)}
-                    </div>
-                  </article>
+        {stage === 2 && (
+          <section className="screen results-screen">
+            <div className={`plan-hero ${plan.status}`}>
+              <div><span>{plan.status === 'feasible' ? 'Plan ready' : plan.status === 'adjusted' ? 'Plan ready with one warning' : 'Plan needs an adjustment'}</span><h1>{plan.status === 'infeasible' ? 'Here is exactly what is blocking the week.' : 'Your optimized week is ready.'}</h1><p>{plan.dishes.length} finished dishes built from {plan.components.length} preparations. Shared bases save about {formatMinutes(plan.sharedPrepSavings)} of hands-on work.</p></div>
+              <div className="plan-metrics"><div><strong>{formatMinutes(plan.activeMinutes)}</strong><small>hands-on</small></div><div><strong>{formatMinutes(plan.elapsedMinutes)}</strong><small>elapsed</small></div><div><strong>${Math.round(plan.totalCost)}</strong><small>estimated</small></div></div>
+            </div>
 
-                  <div className="plan-columns">
-                    <article className="plan-card">
-                      <SectionTitle kicker="Cooking sequence" title="Your prep timeline" />
-                      <div className="timeline">
-                        {plan.sessions.map((session, index) => <div className="timeline-item" key={session.slotId}><div className="timeline-mark"><span>{index + 1}</span><i /></div><div><header><div><small>{DAY_NAMES[session.day]} · {MEALS[session.meal]}</small><strong>{formatMinutes(session.elapsed)} elapsed</strong></div><span>{formatMinutes(session.active)} active</span></header>{session.runs.map((run) => { const recipe = plan.recipes.find((r) => r.id === run.recipeId); return <div className="run" key={run.id}><i>{recipe?.emoji}</i><div><strong>{recipe?.name}</strong><small>{run.servings} servings · {formatMinutes(run.active)} active + {formatMinutes(run.passive)} passive</small></div></div> })}</div></div>)}
+            {plan.status === 'infeasible' && <CheckPanel checks={plan.checks.filter((check) => check.status === 'fail')} onFix={fix} />}
+
+            <nav className="result-tabs" aria-label="Plan sections">
+              {([['calendar','Calendar'],['prep','How to cook'],['shopping','Shopping list'],['nutrition','Nutrition']] as const).map(([id, label]) => <button type="button" key={id} className={resultTab === id ? 'active' : ''} onClick={() => setResultTab(id)}>{label}</button>)}
+            </nav>
+
+            {resultTab === 'calendar' && (
+              <section className="print-section" data-section="calendar">
+                <SectionHeading eyebrow="Weekly calendar" title="What you’ll eat"><PrintButton section="calendar" /></SectionHeading>
+                <div className="menu-calendar">
+                  {DAYS.map((day, dayIndex) => (
+                    <article key={day}>
+                      <header><strong>{day}</strong><span>{plan.assignments.filter((assignment) => assignment.day === dayIndex).length} meals</span></header>
+                      {plan.assignments.filter((assignment) => assignment.day === dayIndex).map((assignment) => {
+                        const dish = catalog.dishes.find((item) => item.id === assignment.dishId)
+                        const shared = dish?.componentIds.some((componentId) => plan.dishes.filter((item) => item.id !== dish.id).some((item) => item.componentIds.includes(componentId)))
+                        return <div className="menu-item" key={assignment.slotId}><i style={{ background: `${dish?.color}22` }}>{dish?.emoji}</i><div><small>{MEALS[assignment.meal]} · {assignment.servings} servings</small><strong>{dish?.name || 'No compatible dish'}</strong><span>{assignment.storage === 'fresh' ? 'Cooked for this day' : assignment.storage === 'fridge' ? 'Refrigerated · reheat or assemble' : 'Defrost overnight · reheat'}</span>{shared && <em>Shares a batch-cooked base</em>}</div>{dish && <button type="button" onClick={() => setSwapSlot(assignment.slotId)}>Change</button>}</div>
+                      })}
+                    </article>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {resultTab === 'prep' && (
+              <section className="print-section" data-section="prep">
+                <SectionHeading eyebrow="Executable cooking plan" title="Your prep timeline"><PrintButton section="prep" /></SectionHeading>
+                <div className="prep-intro"><strong>Tasks that overlap are shown at the same time.</strong><span>The scheduler checks hands-on work, burners, vessels, oven trays and oven-temperature compatibility.</span></div>
+                <div className="session-list">
+                  {plan.sessions.map((session, sessionIndex) => (
+                    <article className={`session-card ${session.elapsed > session.available ? 'over' : ''}`} key={session.id}>
+                      <header><div><i>{sessionIndex + 1}</i><span><small>{DAYS[session.day]} · {session.startLabel}</small><strong>{formatMinutes(session.elapsed)} elapsed · {formatMinutes(session.activeMinutes)} hands-on</strong></span></div><b>{session.available >= session.elapsed ? `${formatMinutes(session.available - session.elapsed)} spare` : `${formatMinutes(session.elapsed - session.available)} over`}</b></header>
+                      <div className="task-timeline">
+                        {session.tasks.map((task) => {
+                          const component = catalog.components.find((item) => item.id === task.componentId)
+                          const simultaneous = session.tasks.some((other) => other.id !== task.id && other.start < task.end && other.end > task.start)
+                          return <div className={`timeline-task ${task.active ? 'active-task' : 'passive-task'}`} key={task.id}><time>{formatMinutes(task.start)}–{formatMinutes(task.end)}</time><i>{component?.emoji}</i><div><small>{component?.name} · {task.servings} servings</small><strong>{task.title}</strong><p>{task.instruction}</p><span>{task.active ? 'Hands-on' : 'Runs by itself'}{task.resource !== 'none' ? ` · ${task.resource}` : ''}{task.vessel !== 'none' ? ` · ${task.vessel.replace(/([A-Z])/g, ' $1').toLowerCase()}` : ''}{task.ovenTemp ? ` · ${task.ovenTemp}°F` : ''}{simultaneous ? ' · parallel task' : ''}</span></div></div>
+                        })}
                       </div>
                     </article>
-                    <article className="plan-card shopping">
-                      <SectionTitle kicker="Shopping list" title="What to buy"><span className="count-pill">{plan.shopping.length} items</span></SectionTitle>
-                      {(['Produce','Pantry','Dairy'] as const).map((aisle) => <div className="shopping-group" key={aisle}><h3>{aisle}</h3>{plan.shopping.filter((item) => item.aisle === aisle).map((item) => <label key={item.name}><input type="checkbox" /><span>{item.name}</span><strong>{item.quantity >= 1000 ? `${(item.quantity/1000).toFixed(1)} ${item.unit === 'g' ? 'kg' : 'L'}` : `${Math.ceil(item.quantity/5)*5} ${item.unit}`}</strong></label>)}</div>)}
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {resultTab === 'shopping' && (
+              <section className="print-section" data-section="shopping">
+                <SectionHeading eyebrow="Editable shopping list" title="Buy only what you need"><PrintButton section="shopping" /></SectionHeading>
+                <div className="shopping-intro"><span>Enter what is already at home. The amount to buy updates automatically, and completed items are excluded from print.</span><button type="button" onClick={() => setPantry(Object.fromEntries(plan.shopping.map((item) => [item.ingredientId, item.quantity])))}>Mark everything as stocked</button></div>
+                <div className="shopping-layout">
+                  {[...new Set(plan.shopping.map((item) => item.aisle))].map((aisle) => (
+                    <article className="shopping-group" key={aisle}>
+                      <header><strong>{aisle}</strong><span>{plan.shopping.filter((item) => item.aisle === aisle && (pantry[item.ingredientId] ?? 0) < item.quantity).length} to buy</span></header>
+                      {plan.shopping.filter((item) => item.aisle === aisle).map((item) => {
+                        const onHand = pantry[item.ingredientId] ?? 0
+                        const buy = Math.max(0, item.quantity - onHand)
+                        return <div className={`shopping-item ${!buy ? 'stocked' : ''}`} key={item.ingredientId}><label className="have-check"><input type="checkbox" checked={!buy} onChange={(event) => setPantry({ ...pantry, [item.ingredientId]: event.target.checked ? item.quantity : 0 })} /><span>{item.name}</span></label><label className="on-hand"><span>Have</span><input type="number" min="0" step={item.unit === 'unit' ? 1 : 50} value={onHand || ''} placeholder="0" onChange={(event) => setPantry({ ...pantry, [item.ingredientId]: Math.max(0, Number(event.target.value)) })} /><small>{item.unit}</small></label><strong>{buy ? formatQuantity(buy, item.unit) : 'Already have'}</strong></div>
+                      })}
                     </article>
-                  </div>
+                  ))}
+                </div>
+              </section>
+            )}
 
-                  <article className="recipe-strip">
-                    <div><span>Selected recipes</span><h2>Built for your goals</h2></div>
-                    <div>{plan.recipes.map((recipe) => <div className="recipe-mini" key={recipe.id}><i style={{ background: `${recipe.color}22` }}>{recipe.emoji}</i><div><strong>{recipe.name}</strong><small>${recipe.cost.toFixed(2)} / serving · keeps {recipe.fridgeDays} days · {recipe.macros?.calories ?? '—'} kcal · {recipe.macros?.protein ?? '—'}g protein / serving</small></div></div>)}</div>
-                  </article>
-                </>
-              )}
-            </section>
-          )}
+            {resultTab === 'nutrition' && (
+              <section className="print-section" data-section="nutrition">
+                <SectionHeading eyebrow="Estimated nutrition" title="Macros you can actually interpret"><PrintButton section="nutrition" /></SectionHeading>
+                <p className="nutrition-note">Estimates are based on the values in your recipe catalogue, not a clinical nutrition database.</p>
+                <div className="macro-hero">
+                  <div><span>Average per person, per planned day</span><strong>{Math.round(plan.macrosPerPersonDay.calories)} kcal</strong></div>
+                  <div><strong>{Math.round(plan.macrosPerPersonDay.protein)}g</strong><span>protein</span></div><div><strong>{Math.round(plan.macrosPerPersonDay.carbs)}g</strong><span>carbohydrate</span></div><div><strong>{Math.round(plan.macrosPerPersonDay.fat)}g</strong><span>fat</span></div>
+                </div>
+                <div className="dish-nutrition">
+                  {plan.dishes.map((dish) => {
+                    const components = dish.componentIds.map((id) => catalog.components.find((item) => item.id === id)).filter(Boolean)
+                    const macros = components.reduce((total, component) => ({ calories: total.calories + (component?.macros.calories ?? 0), protein: total.protein + (component?.macros.protein ?? 0), carbs: total.carbs + (component?.macros.carbs ?? 0), fat: total.fat + (component?.macros.fat ?? 0) }), { calories: 0, protein: 0, carbs: 0, fat: 0 })
+                    return <article key={dish.id}><i style={{ background: `${dish.color}22` }}>{dish.emoji}</i><div><strong>{dish.name}</strong><span>Per serving</span></div><b>{Math.round(macros.calories)} kcal</b><small>{Math.round(macros.protein)}g P · {Math.round(macros.carbs)}g C · {Math.round(macros.fat)}g F</small></article>
+                  })}
+                </div>
+              </section>
+            )}
+          </section>
+        )}
+      </main>
 
-          <footer>
-            <button type="button" className="secondary" disabled={step === 0} onClick={() => go(step - 1)}>← Back</button>
-            <span>{STEPS[step][1]}</span>
-            {step < 3 && <button type="button" className="primary" onClick={() => go(step + 1)}>Continue →</button>}
-            {step === 3 && <button type="button" className="primary" disabled={plan.status === 'infeasible'} onClick={generate}>Generate my plan →</button>}
-            {step === 4 && generated && <button type="button" className="primary" onClick={() => window.print()}>Print plan</button>}
-          </footer>
-        </main>
-      </div>
+      <footer className="bottom-actions">
+        <button type="button" className="secondary" disabled={stage === 0} onClick={() => go(stage - 1)}>← Back</button>
+        <span>{STAGES[stage][1]}</span>
+        {stage < 2 && <button type="button" className="primary" onClick={() => go(stage + 1)}>{stage === 1 ? 'Build my plan' : 'Continue'} →</button>}
+      </footer>
+
+      {swapSlot && currentSwap && (
+        <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.currentTarget === event.target) setSwapSlot(null) }}>
+          <section className="swap-modal" role="dialog" aria-modal="true" aria-labelledby="swap-title">
+            <header><div><span>Recipe replacement</span><h2 id="swap-title">Change {currentSwapDish?.name}</h2><p>KitchenOpt recalculates time, equipment, storage, budget and macros before you confirm.</p></div><button type="button" aria-label="Close" onClick={() => setSwapSlot(null)}>×</button></header>
+            {!impacts.some((impact) => impact.status !== 'infeasible') && <div className="no-swaps"><strong>This meal has to stay as it is for now.</strong><span>Every alternative breaks at least one current constraint. Add time, equipment or storage to unlock more options.</span></div>}
+            <div className="swap-list">
+              {impacts.map((impact) => {
+                const sharesBase = currentSwapDish?.componentIds.some((id) => impact.dish.componentIds.includes(id))
+                return <article key={impact.dish.id} className={impact.status}><i style={{ background: `${impact.dish.color}22` }}>{impact.dish.emoji}</i><div><strong>{impact.dish.name}</strong><span>{impact.reason}</span><small>{impact.activeDelta >= 0 ? '+' : '−'}{formatMinutes(Math.abs(impact.activeDelta))} hands-on · {impact.costDelta >= 0 ? '+' : '−'}${Math.abs(impact.costDelta).toFixed(0)} · {impact.calorieDelta >= 0 ? '+' : '−'}{Math.abs(Math.round(impact.calorieDelta / Math.max(1, currentSwap.servings)))} kcal/serving</small>{sharesBase && <em>Shares a preparation with the current dish</em>}</div><button type="button" disabled={impact.status === 'infeasible'} onClick={() => { update('dishOverrides', { ...settings.dishOverrides, [swapSlot]: impact.dish.id }); setSwapSlot(null) }}>{impact.status === 'infeasible' ? 'Doesn’t fit' : 'Use this'}</button></article>
+              })}
+            </div>
+          </section>
+        </div>
+      )}
     </div>
   )
 }

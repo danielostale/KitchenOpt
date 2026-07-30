@@ -1,0 +1,17 @@
+id,name,emoji,color,componentIds,diets,goals,assemblyMinutes
+ratatouille_pasta,Ratatouille with pasta,🍝,#a95843,ratatouille|pasta,Vegetarian|Vegan|Pescatarian|No restrictions,Balanced|More vegetables|Lower cost,3
+ratatouille_eggs,Ratatouille with eggs,🍳,#d3a53b,ratatouille|eggs,Vegetarian|Pescatarian|No restrictions,Higher protein|More vegetables,3
+ratatouille_chickpeas,Ratatouille with crispy chickpeas,🫘,#bf7449,ratatouille|seasoned_chickpeas,Vegetarian|Vegan|Pescatarian|No restrictions,Higher protein|More vegetables,3
+curry_rice,Vegetable curry with brown rice,🍛,#d97745,vegetable_curry|rice,Vegetarian|Vegan|Pescatarian|No restrictions,Balanced|Higher protein|Lower cost,2
+lentil_pasta,Lentil bolognese with pasta,🍝,#b94b3d,lentil_bolognese|pasta,Vegetarian|Vegan|Pescatarian|No restrictions,Higher protein|Lower cost,3
+mediterranean_bowl,Mediterranean roasted vegetable bowl,🥙,#78955b,roasted_vegetables|couscous|feta_finish,Vegetarian|Pescatarian|No restrictions,Balanced|More vegetables,4
+vegan_roast_bowl,Vegan roasted vegetable couscous,🥦,#6c8d59,roasted_vegetables|couscous,Vegetarian|Vegan|Pescatarian|No restrictions,More vegetables|Lower cost,3
+sweet_potato_bowl,Sweet potato & black bean bowl,🍠,#e18b45,sweet_potato_beans,Vegetarian|Vegan|Pescatarian|No restrictions,Balanced|Higher protein,2
+quinoa_salad,Warm quinoa vegetable salad,🥗,#78955b,quinoa_salad,Vegetarian|Vegan|Pescatarian|No restrictions,Balanced|Higher protein|More vegetables,2
+cannelloni,Spinach ricotta cannelloni,🧀,#a96655,cannelloni,Vegetarian|Pescatarian|No restrictions,Balanced|Higher protein,2
+mushroom_pasta,Mushroom spinach pasta,🍄,#88745c,mushroom_sauce|pasta,Vegetarian|Vegan|Pescatarian|No restrictions,More vegetables,3
+butternut_soup,Butternut soup,🥣,#d18d35,butternut_soup,Vegetarian|Vegan|Pescatarian|No restrictions,More vegetables|Lower cost,2
+greek_salad,Greek chickpea herb salad,🥒,#4f8c79,greek_salad,Vegetarian|Pescatarian|No restrictions,Higher protein|More vegetables,2
+salmon_tray,Lemon salmon tray,🐟,#477f83,salmon_tray,Pescatarian|No restrictions,Higher protein|Balanced,2
+chicken_chili,Chicken black bean chili,🌶️,#a24b3e,chicken_chili,No restrictions,Higher protein|Balanced,2
+

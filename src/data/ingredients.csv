@@ -1,0 +1,38 @@
+id,name,aisle,unit,allergens
+eggplant,Eggplant,Produce,g,
+zucchini,Zucchini,Produce,g,
+tomato,Tomatoes,Produce,g,
+onion,Onion,Produce,g,
+pepper,Bell pepper,Produce,g,
+olive_oil,Olive oil,Pantry,ml,
+pasta,Whole-wheat pasta,Pantry,g,gluten
+eggs,Eggs,Dairy & eggs,unit,egg
+chickpeas,Chickpeas,Pantry,g,
+rice,Brown rice,Pantry,g,
+coconut_milk,Coconut milk,Pantry,ml,
+curry_spice,Curry spice,Pantry,g,
+lentils,Brown lentils,Pantry,g,
+crushed_tomato,Crushed tomatoes,Pantry,g,
+carrot,Carrots,Produce,g,
+celery,Celery,Produce,g,
+sweet_potato,Sweet potatoes,Produce,g,
+black_beans,Black beans,Pantry,g,
+cabbage,Red cabbage,Produce,g,
+greek_yogurt,Greek yogurt,Dairy & eggs,g,milk
+quinoa,Quinoa,Pantry,g,
+pumpkin_seed,Pumpkin seeds,Pantry,g,seeds
+spinach,Spinach,Produce,g,
+ricotta,Ricotta,Dairy & eggs,g,milk
+cannelloni,Cannelloni tubes,Pantry,g,gluten
+mushroom,Mushrooms,Produce,g,
+burrata,Burrata,Dairy & eggs,g,milk
+butternut,Butternut squash,Produce,g,
+stock,Vegetable stock,Pantry,ml,
+cucumber,Cucumber,Produce,g,
+feta,Feta,Dairy & eggs,g,milk
+couscous,Couscous,Pantry,g,gluten
+salmon,Salmon,Seafood & meat,g,fish
+lemon,Lemon,Produce,unit,
+chicken,Chicken breast,Seafood & meat,g,
+corn,Corn,Pantry,g,
+

@@ -1,0 +1,56 @@
+componentId,order,title,instruction,duration,active,resource,vessel,ovenTemp
+ratatouille,1,Prep vegetables,"Cut the eggplant, zucchini, peppers and onion into even pieces.",14,true,none,none,
+ratatouille,2,Build the base,"Heat the oil, soften the onion and combine all vegetables.",8,true,burner,largePot,
+ratatouille,3,Simmer,"Cover and simmer gently, stirring once halfway through.",35,false,burner,largePot,
+ratatouille,4,Finish,"Season, cool briefly and keep the base together until portioning.",5,true,none,none,
+pasta,1,Boil water,"Fill the pot and bring the water to a rolling boil.",8,false,burner,largePot,
+pasta,2,Cook pasta,"Add pasta, stir and cook until just al dente.",11,false,burner,largePot,
+pasta,3,Drain and dress,"Drain well and add a little oil so portions stay separate.",4,true,none,none,
+eggs,1,Boil eggs,"Cover the eggs with water and simmer.",10,false,burner,smallPot,
+eggs,2,Cool and peel,"Cool under running water, peel and halve.",6,true,none,none,
+seasoned_chickpeas,1,Season chickpeas,"Drain, dry and coat the chickpeas with seasoning.",5,true,none,none,
+seasoned_chickpeas,2,Crisp chickpeas,"Sauté until warm and lightly crisp.",8,false,burner,largePan,
+vegetable_curry,1,Prep curry vegetables,"Chop the vegetables and drain the chickpeas.",10,true,none,none,
+vegetable_curry,2,Start curry,"Soften the onion and bloom the curry spices.",8,true,burner,largePot,
+vegetable_curry,3,Simmer curry,"Add chickpeas, vegetables and coconut milk; simmer uncovered.",30,false,burner,largePot,
+vegetable_curry,4,Finish curry,"Taste, adjust seasoning and cool before storing.",4,true,none,none,
+rice,1,Rinse rice,"Rinse until the water runs nearly clear.",3,true,none,none,
+rice,2,Cook rice,"Cook covered until tender, then rest off the heat.",28,false,burner,largePot,
+rice,3,Fluff rice,"Fluff and spread briefly so it cools safely.",3,true,none,none,
+lentil_bolognese,1,Prep aromatics,"Finely chop onion, carrot and celery.",10,true,none,none,
+lentil_bolognese,2,Build sauce,"Soften the aromatics, then add lentils and tomatoes.",10,true,burner,largePot,
+lentil_bolognese,3,Simmer sauce,"Simmer gently until the lentils are tender and the sauce is thick.",38,false,burner,largePot,
+roasted_vegetables,1,Heat oven,"Preheat the oven and position the available trays.",10,false,oven,tray,400
+roasted_vegetables,2,Prep vegetables,"Cut vegetables evenly and coat lightly with oil.",13,true,none,none,
+roasted_vegetables,3,Roast vegetables,"Spread in one layer and roast until browned at the edges.",30,false,oven,tray,400
+couscous,1,Prepare couscous,"Cover couscous with hot water, season and cover.",5,true,none,none,
+couscous,2,Steam couscous,"Leave covered until the grains are tender.",8,false,none,none,
+couscous,3,Fluff and finish,"Fluff with a fork and add lemon.",3,true,none,none,
+feta_finish,1,Make feta finish,"Crumble feta and combine with lemon and herbs.",5,true,none,none,
+sweet_potato_beans,1,Heat oven,"Preheat the oven and line the required trays.",10,false,oven,tray,410
+sweet_potato_beans,2,Prep tray,"Cut sweet potato and combine with beans and seasoning.",14,true,none,none,
+sweet_potato_beans,3,Roast,"Roast until the sweet potato is tender and browned.",35,false,oven,tray,410
+sweet_potato_beans,4,Add fresh finish,"Cool slightly and add cabbage and yogurt when serving.",5,true,none,none,
+quinoa_salad,1,Heat oven,"Preheat the oven for the vegetables.",10,false,oven,tray,400
+quinoa_salad,2,Prep vegetables,"Cut and season the roasting vegetables.",12,true,none,none,
+quinoa_salad,3,Roast vegetables,"Roast until tender and browned.",28,false,oven,tray,400
+quinoa_salad,4,Cook quinoa,"Simmer quinoa until tender and drain if needed.",20,false,burner,smallPot,
+quinoa_salad,5,Combine salad,"Fold quinoa, vegetables, seeds and herbs together.",6,true,none,none,
+cannelloni,1,Heat oven,"Preheat the oven and prepare the baking tray.",10,false,oven,tray,375
+cannelloni,2,Make filling,"Combine ricotta and spinach; season well.",10,true,none,none,
+cannelloni,3,Fill cannelloni,"Fill the tubes and arrange them closely in the tray.",18,true,none,none,
+cannelloni,4,Bake cannelloni,"Cover with tomato sauce and bake until bubbling and tender.",38,false,oven,tray,375
+mushroom_sauce,1,Prep mushrooms,"Slice mushrooms, onion and spinach.",9,true,none,none,
+mushroom_sauce,2,Cook sauce,"Brown mushrooms and onion, then fold through spinach.",18,false,burner,largePan,
+butternut_soup,1,Prep soup,"Peel and cut the squash and onion into even pieces.",10,true,none,none,
+butternut_soup,2,Cook soup,"Simmer with stock until completely tender.",30,false,burner,largePot,
+butternut_soup,3,Blend soup,"Blend until smooth, working in safe batches if needed.",7,true,blender,none,
+greek_salad,1,Prep salad,"Cut cucumber and tomatoes; drain the chickpeas.",10,true,none,none,
+greek_salad,2,Combine salad,"Fold together with feta and herbs; keep dressing separate.",6,true,none,none,
+salmon_tray,1,Heat oven,"Preheat the oven and line the required trays.",10,false,oven,tray,400
+salmon_tray,2,Prep salmon tray,"Cut the vegetables and arrange with salmon and lemon.",13,true,none,none,
+salmon_tray,3,Roast salmon,"Roast until the salmon flakes and vegetables are tender.",22,false,oven,tray,400
+chicken_chili,1,Prep chili,"Dice the chicken and prepare the remaining ingredients.",10,true,none,none,
+chicken_chili,2,Brown chicken,"Brown the chicken in the pot.",9,true,burner,largePot,
+chicken_chili,3,Simmer chili,"Add beans, corn and tomatoes; simmer until thick.",30,false,burner,largePot,
+

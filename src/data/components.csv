@@ -1,0 +1,20 @@
+id,name,kind,emoji,color,baseYield,maxScale,cost,fridgeDays,freezerSafe,diets,goals,calories,protein,carbs,fat,preferredVessel,ovenTemp
+ratatouille,Ratatouille,base,🍅,#a95843,6,2,1.85,5,true,Vegetarian|Vegan|Pescatarian|No restrictions,More vegetables|Lower cost|Reduce waste,125,3,18,5,largePot,
+pasta,Pasta,complement,🍝,#c98b42,4,2,0.65,3,false,Vegetarian|Vegan|Pescatarian|No restrictions,Lower cost,315,11,64,2,largePot,
+eggs,Eggs,complement,🥚,#d3a53b,4,2,0.8,3,false,Vegetarian|Pescatarian|No restrictions,Higher protein,145,13,1,10,smallPot,
+seasoned_chickpeas,Seasoned chickpeas,complement,🫘,#bf7449,6,2,0.75,4,true,Vegetarian|Vegan|Pescatarian|No restrictions,Higher protein|Lower cost,165,9,27,3,largePan,
+vegetable_curry,Vegetable chickpea curry,base,🍛,#d97745,6,2,2.15,4,true,Vegetarian|Vegan|Pescatarian|No restrictions,Balanced|Higher protein|More vegetables,285,12,38,10,largePot,
+rice,Brown rice,complement,🍚,#a88755,6,2,0.5,4,true,Vegetarian|Vegan|Pescatarian|No restrictions,Lower cost,190,4,40,2,largePot,
+lentil_bolognese,Lentil bolognese,base,🍅,#b94b3d,6,2,1.65,4,true,Vegetarian|Vegan|Pescatarian|No restrictions,Higher protein|More vegetables|Lower cost,210,13,34,4,largePot,
+roasted_vegetables,Mediterranean roasted vegetables,base,🥦,#78955b,4,3,1.9,4,true,Vegetarian|Vegan|Pescatarian|No restrictions,More vegetables|Reduce waste,175,5,26,7,tray,400
+couscous,Lemon couscous,complement,🌾,#d3a53b,6,2,0.7,4,true,Vegetarian|Vegan|Pescatarian|No restrictions,Lower cost,215,7,43,2,largePot,
+feta_finish,Feta herb finish,complement,🧀,#4f8c79,6,2,1.05,3,false,Vegetarian|Pescatarian|No restrictions,Balanced,95,5,3,7,none,
+sweet_potato_beans,Sweet potato & black beans,standalone,🍠,#e18b45,4,3,3.1,4,true,Vegetarian|Vegan|Pescatarian|No restrictions,Balanced|Higher protein|More vegetables,420,17,68,10,tray,410
+quinoa_salad,Warm quinoa vegetable salad,standalone,🥗,#78955b,4,2,4.15,3,false,Vegetarian|Vegan|Pescatarian|No restrictions,Balanced|Higher protein|More vegetables,475,17,62,18,tray,400
+cannelloni,Spinach ricotta cannelloni,standalone,🧀,#a96655,6,2,4.45,3,true,Vegetarian|Pescatarian|No restrictions,Balanced|Higher protein,540,25,58,22,tray,375
+mushroom_sauce,Mushroom spinach sauce,base,🍄,#88745c,4,2,2.6,3,false,Vegetarian|Vegan|Pescatarian|No restrictions,More vegetables,180,7,18,10,largePan,
+butternut_soup,Butternut soup,base,🥣,#d18d35,6,2,2.1,4,true,Vegetarian|Vegan|Pescatarian|No restrictions,More vegetables|Lower cost,210,6,38,6,largePot,
+greek_salad,Greek chickpea herb salad,standalone,🥒,#4f8c79,4,3,3.45,3,false,Vegetarian|Pescatarian|No restrictions,Higher protein|More vegetables,390,18,44,17,none,
+salmon_tray,Lemon salmon tray,standalone,🐟,#477f83,4,2,6.4,3,true,Pescatarian|No restrictions,Higher protein|Balanced,490,39,34,21,tray,400
+chicken_chili,Chicken black bean chili,standalone,🌶️,#a24b3e,6,2,4.8,4,true,No restrictions,Higher protein|Balanced,510,42,45,16,largePot,
+

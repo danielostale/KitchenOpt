@@ -1,32 +1,58 @@
-# React + TypeScript + Vite
+# KitchenOpt
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+KitchenOpt builds a feasible batch-cooking week from meals, preferences, available cooking windows, kitchen equipment, storage and budget.
 
-Currently, two official plugins are available:
+The calendar shows finished dishes, but the planner works with smaller production units:
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+- **Preparations** are reusable bases, complements or standalone recipes.
+- **Finished dishes** combine one or more preparations.
+- **Lots** split the required servings by equipment capacity and freshness.
+- **Tasks** describe the hands-on and passive work required for each lot.
 
-## React Compiler
+This means `Ratatouille with pasta` and `Ratatouille with eggs` remain distinct meals while sharing one batch of ratatouille.
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+## Local development
 
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `oxlint-tsgolint` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+```bash
+npm ci
+npm run dev
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+Quality checks:
+
+```bash
+npm run lint
+npm test
+npm run build
+```
+
+GitHub Actions runs the same checks on pushes and pull requests.
+
+## Recipe catalogue
+
+The built-in catalogue lives in `src/data`:
+
+- `ingredients.csv`: canonical ingredients, units, aisles and allergens.
+- `components.csv`: reusable preparations with yield, scale, cost, storage and macros.
+- `component_ingredients.csv`: ingredient quantities per serving.
+- `tasks.csv`: ordered cooking instructions, duration and occupied resources.
+- `dishes.csv`: finished meals made from one or more components.
+
+The app reads these files with a standards-compliant CSV parser, including quoted fields containing commas.
+
+The **Recipe studio** provides a back office for editing preparations, tasks, ingredients, macros and finished dishes. Its changes are saved on the current device. Export all five CSV files to make those edits portable or commit them as the next built-in catalogue version.
+
+## Planner rules
+
+- Prep time is fixed for the base yield, with a small marginal increase when a batch is scaled.
+- A batch above the kitchen or recipe capacity becomes multiple runs.
+- Hands-on tasks cannot overlap.
+- Burners, vessels, blender capacity, oven trays and oven levels are reserved while tasks use them.
+- Oven tasks may share the oven only when tray capacity remains and temperatures differ by no more than 15°F.
+- A preparation is assigned to the latest safe cooking window before it is eaten.
+- Fridge life and freezer suitability determine storage.
+- Containers are occupied from production until consumption and released during the week.
+- Storage checks use the simultaneous peak, not the weekly total.
+- Substitutions rerun the full planner before they can be confirmed.
+
+All nutrition and ingredient costs are estimates supplied by the catalogue.
