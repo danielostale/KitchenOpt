@@ -1,3 +1,5 @@
+import recipesCsv from './data/recipes.csv?raw'
+
 export const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const
 export const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
 export const MEALS = ['Breakfast', 'Lunch', 'Dinner'] as const
@@ -27,9 +29,13 @@ export interface Slot {
 
 export interface Equipment {
   burners: number
-  potCapacity: number
+  smallPots: number
+  largePots: number
+  smallPans: number
+  largePans: number
   oven: boolean
   ovenCapacity: number
+  microwave: boolean
   blender: boolean
   thermomix: boolean
 }
@@ -47,9 +53,11 @@ export interface Settings {
   calendar: Slot[]
   equipment: Equipment
   containers: Containers
+  /** A user-selected recipe for a particular meal slot. */
+  recipeOverrides: Record<string, string>
 }
 
-interface Ingredient {
+export interface Ingredient {
   name: string
   perServing: number
   unit: 'g' | 'ml' | 'unit'
@@ -71,7 +79,15 @@ export interface Recipe {
   resource: Resource
   diets: Diet[]
   goals: Goal[]
+  macros?: Macros
   ingredients: Ingredient[]
+}
+
+export interface Macros {
+  calories: number
+  protein: number
+  carbs: number
+  fat: number
 }
 
 export interface Assignment {
@@ -130,12 +146,13 @@ export interface Plan {
   totalCost: number
   activeMinutes: number
   peakContainers: Containers
+  macros: Macros
 }
 
 const ALL_DIETS: Diet[] = ['Vegetarian', 'Vegan', 'Pescatarian', 'No restrictions']
 const VEGETARIAN_DIETS: Diet[] = ['Vegetarian', 'Pescatarian', 'No restrictions']
 
-export const RECIPES: Recipe[] = [
+const FALLBACK_RECIPES: Recipe[] = [
   {
     id: 'curry',
     name: 'Chickpea vegetable curry',
@@ -358,8 +375,53 @@ export const RECIPES: Recipe[] = [
   },
 ]
 
+/**
+ * The recipe catalogue is deliberately data-first.  Edit `src/data/recipes.csv`
+ * in GitHub to add or amend recipes; the UI and planner read the same data.
+ * Pipes are used inside fields so ordinary recipe names remain easy to edit.
+ */
+function parseRecipes(csv: string): Recipe[] {
+  const [header, ...rows] = csv.trim().split(/\r?\n/)
+  const columns = header.split(',')
+  return rows.map((row) => {
+    const values = row.split(',')
+    const item = Object.fromEntries(columns.map((column, index) => [column, values[index] ?? '']))
+    const ingredients = item.ingredients.split('|').map((ingredient) => {
+      const [name, quantity, unit, aisle] = ingredient.split(':')
+      return { name, perServing: Number(quantity), unit: unit as Ingredient['unit'], aisle: aisle as Ingredient['aisle'] }
+    })
+    return {
+      id: item.id,
+      name: item.name,
+      emoji: item.emoji,
+      color: item.color,
+      active: Number(item.active),
+      passive: Number(item.passive),
+      baseYield: Number(item.baseYield),
+      maxScale: Number(item.maxScale),
+      cost: Number(item.cost),
+      fridgeDays: Number(item.fridgeDays),
+      freezerSafe: item.freezerSafe === 'true',
+      resource: item.resource as Resource,
+      diets: item.diets.split('|') as Diet[],
+      goals: item.goals.split('|') as Goal[],
+      macros: { calories: Number(item.calories), protein: Number(item.protein), carbs: Number(item.carbs), fat: Number(item.fat) },
+      ingredients,
+    }
+  })
+}
+
+export const RECIPES = parseRecipes(recipesCsv)
+// Keep the former inline catalogue available only as a migration reference while
+// the application itself exclusively reads the CSV above.
+void FALLBACK_RECIPES
+
 export const NUTRITION_GOALS: Goal[] = ['Balanced meals', 'More protein', 'More vegetables', 'Lighter meals']
 export const LIFESTYLE_GOALS: Goal[] = ['Batch cooking', 'More variety', 'Stay on budget', 'Quick weekdays', 'Reduce waste']
+// These are deliberate guardrails for the first version of the planner. They
+// prevent a plan that looks affordable or quick on paper but is impossible to fulfil.
+export const MINUTES_PER_SERVING = 15
+export const MINIMUM_BUDGET_PER_SERVING = 3
 
 export function makeCalendar(household = 2): Slot[] {
   return DAYS.flatMap((_, day) =>
@@ -384,23 +446,55 @@ export const DEFAULT_SETTINGS: Settings = {
   nutritionGoals: ['Balanced meals', 'More vegetables'],
   lifestyleGoals: ['Batch cooking', 'Quick weekdays', 'Reduce waste'],
   calendar: makeCalendar(2),
-  equipment: { burners: 4, potCapacity: 8, oven: true, ovenCapacity: 8, blender: true, thermomix: true },
+  equipment: {
+    burners: 4,
+    smallPots: 1,
+    largePots: 1,
+    smallPans: 1,
+    largePans: 1,
+    oven: true,
+    ovenCapacity: 8,
+    microwave: true,
+    blender: true,
+    thermomix: true,
+  },
   containers: { 1: 2, 2: 4, 3: 2, 4: 3 },
+  recipeOverrides: {},
 }
 
 const order = (slot: Pick<Slot, 'day' | 'meal'>) => slot.day * 3 + slot.meal
 
+export function stovetopCapacity(equipment: Equipment) {
+  const vessels = [
+    ...Array(equipment.smallPots).fill(4),
+    ...Array(equipment.largePots).fill(8),
+    ...Array(equipment.smallPans).fill(2),
+    ...Array(equipment.largePans).fill(4),
+  ].sort((a, b) => b - a)
+  const activeVessels = vessels.slice(0, Math.max(0, equipment.burners))
+  return {
+    vesselCount: vessels.length,
+    parallelTasks: activeVessels.length,
+    largestRun: activeVessels[0] ?? 0,
+    parallelServings: activeVessels.reduce((sum, capacity) => sum + capacity, 0),
+  }
+}
+
 function hasEquipment(recipe: Recipe, equipment: Equipment) {
   if (recipe.resource === 'oven') return equipment.oven && equipment.ovenCapacity > 0
-  if (recipe.resource === 'burner') return equipment.burners > 0 && equipment.potCapacity > 0
+  if (recipe.resource === 'burner') return stovetopCapacity(equipment).largestRun > 0
   if (recipe.resource === 'blender') return equipment.blender || equipment.thermomix
   return true
+}
+
+export function eligibleRecipes(settings: Pick<Settings, 'diet' | 'equipment'>) {
+  return RECIPES.filter((recipe) => recipe.diets.includes(settings.diet) && hasEquipment(recipe, settings.equipment))
 }
 
 function capacity(recipe: Recipe, equipment: Equipment) {
   let result = recipe.baseYield * recipe.maxScale
   if (recipe.resource === 'oven') result = Math.min(result, equipment.ovenCapacity)
-  if (recipe.resource === 'burner') result = Math.min(result, equipment.potCapacity)
+  if (recipe.resource === 'burner') result = Math.min(result, stovetopCapacity(equipment).largestRun)
   if (recipe.resource === 'blender') result = Math.min(result, 8)
   return Math.max(1, Math.floor(result))
 }
@@ -409,7 +503,7 @@ function elapsed(runs: Run[], equipment: Equipment) {
   let cookFree = 0
   const resources: Record<Resource, number[]> = {
     oven: [0],
-    burner: Array.from({ length: Math.max(1, equipment.burners) }, () => 0),
+    burner: Array.from({ length: Math.max(1, stovetopCapacity(equipment).parallelTasks) }, () => 0),
     blender: [0],
     none: [0],
   }
@@ -448,7 +542,7 @@ export function generatePlan(settings: Settings): Plan {
   const cookSlots = settings.calendar.filter((slot) => slot.canCook && slot.minutes > 0).sort((a, b) => order(a) - order(b))
   const totalServings = meals.reduce((sum, slot) => sum + slot.servings, 0)
   const goals = [...settings.nutritionGoals, ...settings.lifestyleGoals]
-  const candidates = RECIPES.filter((recipe) => recipe.diets.includes(settings.diet) && hasEquipment(recipe, settings.equipment))
+  const candidates = eligibleRecipes(settings)
     .sort((a, b) => {
       const score = (recipe: Recipe) =>
         goals.filter((goal) => recipe.goals.includes(goal)).length * 10 -
@@ -458,14 +552,14 @@ export function generatePlan(settings: Settings): Plan {
     })
 
   const effectiveVariety = Math.min(settings.variety, meals.length, candidates.length)
-  const recipes = candidates.slice(0, effectiveVariety)
+  const selectedRecipes = candidates.slice(0, effectiveVariety)
   const adjustments: string[] = []
   if (effectiveVariety < settings.variety) adjustments.push(`Variety adjusted from ${settings.variety} to ${effectiveVariety} recipes.`)
 
   const secondCookDay = cookSlots[1]?.day
-  const recipeSplit = Math.ceil(recipes.length / 2)
-  const earlyRecipes = secondCookDay === undefined ? recipes : recipes.slice(0, recipeSplit)
-  const lateRecipes = secondCookDay === undefined ? recipes : recipes.slice(recipeSplit)
+  const recipeSplit = Math.ceil(selectedRecipes.length / 2)
+  const earlyRecipes = secondCookDay === undefined ? selectedRecipes : selectedRecipes.slice(0, recipeSplit)
+  const lateRecipes = secondCookDay === undefined ? selectedRecipes : selectedRecipes.slice(recipeSplit)
   let earlyIndex = 0
   let lateIndex = 0
   const assignments: Assignment[] = meals.map((slot) => {
@@ -482,6 +576,17 @@ export function generatePlan(settings: Settings): Plan {
       sessionId: null,
     }
   })
+
+  // A substitution is only offered in the UI from this eligible pool. Applying
+  // it here means every downstream check (time, capacity, freshness and cost)
+  // is recalculated rather than merely changing the label on screen.
+  assignments.forEach((assignment) => {
+    const override = settings.recipeOverrides[assignment.slotId]
+    if (override && candidates.some((recipe) => recipe.id === override)) assignment.recipeId = override
+  })
+  const recipes = [...new Set(assignments.map((assignment) => assignment.recipeId))]
+    .map((id) => RECIPES.find((recipe) => recipe.id === id))
+    .filter((recipe): recipe is Recipe => Boolean(recipe))
 
   const servingsByRecipe = new Map<string, number>()
   assignments.forEach((item) => servingsByRecipe.set(item.recipeId, (servingsByRecipe.get(item.recipeId) ?? 0) + item.servings))
@@ -560,18 +665,33 @@ export function generatePlan(settings: Settings): Plan {
   })
 
   const totalCost = assignments.reduce((sum, item) => sum + (recipes.find((recipe) => recipe.id === item.recipeId)?.cost ?? 0) * item.servings, 0)
+  const macros = assignments.reduce<Macros>((totals, assignment) => {
+    const recipeMacros = recipes.find((recipe) => recipe.id === assignment.recipeId)?.macros
+    return {
+      calories: totals.calories + (recipeMacros?.calories ?? 0) * assignment.servings,
+      protein: totals.protein + (recipeMacros?.protein ?? 0) * assignment.servings,
+      carbs: totals.carbs + (recipeMacros?.carbs ?? 0) * assignment.servings,
+      fat: totals.fat + (recipeMacros?.fat ?? 0) * assignment.servings,
+    }
+  }, { calories: 0, protein: 0, carbs: 0, fat: 0 })
   const budgetOver = totalCost > settings.budget
   if (budgetOver && !settings.strictBudget) adjustments.push(`Estimated cost is $${Math.ceil(totalCost - settings.budget)} above the target budget.`)
   const activeMinutes = sessions.reduce((sum, session) => sum + session.active, 0)
+  const availableMinutes = cookSlots.reduce((sum, slot) => sum + slot.minutes, 0)
+  const minimumMinutes = totalServings * MINUTES_PER_SERVING
+  const minimumTimeMet = availableMinutes >= minimumMinutes
+  const hasTimeConflict = !minimumTimeMet || unscheduled.length > 0
+  const minimumBudget = totalServings * MINIMUM_BUDGET_PER_SERVING
+  const ticketTooLow = settings.budget < minimumBudget
 
   const checks: Check[] = [
     { id: 'demand', label: 'Meals covered', status: meals.length && assignments.every((a) => a.recipeId) ? 'pass' : 'fail', summary: `${totalServings} servings`, detail: `${meals.length} planned meals have a recipe and serving quantity.` },
     { id: 'variety', label: 'Target variety', status: effectiveVariety === settings.variety ? 'pass' : 'adjusted', summary: `${effectiveVariety} of ${settings.variety} recipes`, detail: effectiveVariety === settings.variety ? 'Your preferred variety is achievable.' : 'The plan uses the highest achievable variety.' },
-    { id: 'time', label: 'Cooking time', status: unscheduled.length ? 'fail' : 'pass', summary: unscheduled.length ? `${unscheduled.length} runs unscheduled` : `${activeMinutes} min active`, detail: unscheduled.length ? 'Add an earlier cooking window or increase its duration.' : `${sessions.filter((s) => s.runs.length).length} sessions fit your available time.` },
+    { id: 'time', label: 'Cooking time', status: hasTimeConflict ? 'fail' : 'pass', summary: hasTimeConflict ? `${formatMinutes(availableMinutes)} available · ${formatMinutes(minimumMinutes)} minimum` : `${formatMinutes(availableMinutes)} available`, detail: !minimumTimeMet ? `Every serving needs at least ${MINUTES_PER_SERVING} minutes. Add ${formatMinutes(minimumMinutes - availableMinutes)} of cooking time or reduce planned servings.` : unscheduled.length ? 'Add an earlier cooking window or increase its duration.' : `${sessions.filter((s) => s.runs.length).length} sessions fit your available time.` },
     { id: 'equipment', label: 'Kitchen capacity', status: candidates.length ? 'pass' : 'fail', summary: candidates.length ? 'Equipment matched' : 'No eligible recipes', detail: candidates.length ? 'Every chosen recipe fits your appliances.' : 'Enable an oven, burner, blender or Thermomix.' },
     { id: 'containers', label: 'Containers', status: containersOk ? 'pass' : 'fail', summary: containersOk ? `${Object.values(peakContainers).reduce((a, b) => a + b, 0)} needed at peak` : 'Storage exceeded', detail: containersOk ? 'Stored meals fit while accounting for reuse.' : 'Add containers or more serve-fresh meals.' },
     { id: 'freshness', label: 'Freshness', status: freshnessOk ? 'pass' : 'fail', summary: freshnessOk ? 'All meals stored safely' : 'Storage window exceeded', detail: freshnessOk ? 'Fridge and freezer rules are respected.' : 'Add a later cooking window or freezer-safe recipe.' },
-    { id: 'budget', label: 'Weekly budget', status: budgetOver ? (settings.strictBudget ? 'fail' : 'adjusted') : 'pass', summary: `$${Math.round(totalCost)} of $${settings.budget}`, detail: budgetOver ? (settings.strictBudget ? 'The strict limit is exceeded.' : 'Budget is a target, so generation remains available.') : 'Estimated ingredient use is within budget.' },
+    { id: 'budget', label: 'Weekly budget', status: ticketTooLow || budgetOver ? (ticketTooLow || settings.strictBudget ? 'fail' : 'adjusted') : 'pass', summary: ticketTooLow ? `$${settings.budget} set · $${minimumBudget} minimum` : `$${Math.round(totalCost)} of $${settings.budget}`, detail: ticketTooLow ? `The minimum food budget is $${MINIMUM_BUDGET_PER_SERVING} per serving. Increase the budget to at least $${minimumBudget} or reduce planned servings.` : budgetOver ? (settings.strictBudget ? 'The strict limit is exceeded.' : 'Budget is a target, so generation remains available.') : 'Estimated ingredient use is within budget.' },
   ]
 
   const shoppingMap = new Map<string, ShoppingItem>()
@@ -598,6 +718,7 @@ export function generatePlan(settings: Settings): Plan {
     totalCost,
     activeMinutes,
     peakContainers,
+    macros,
   }
 }
 
